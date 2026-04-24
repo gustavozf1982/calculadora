@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calculadora</title>
+  <link rel="manifest" href="manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Calculadora" />
+  <meta name="theme-color" content="#000000" />
+  <link rel="apple-touch-icon" href="icon-512.png" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js');
+      });
+    }
+  </script>
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script type="text/babel" src="ios-frame.jsx"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #1a1a1a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+
+function Calculator() {
+  const [display, setDisplay] = useState('0');
+  const [history, setHistory] = useState([]);
+  const [firstOperand, setFirstOperand] = useState(null);
+  const [operator, setOperator] = useState(null);
+  const [waitingForSecond, setWaitingForSecond] = useState(false);
+  const [justEvaluated, setJustEvaluated] = useState(false);
+  const historyRef = useRef(null);
+
+  const RESULT_FONT = 64;
+  const HISTORY_FONT = RESULT_FONT * 0.5;
+
+  useEffect(() => {
+    if (historyRef.current) {
+      historyRef.current.scrollTop = historyRef.current.scrollHeight;
+    }
+  }, [history]);
+
+  const formatNum = (n) => {
+    const str = String(n);
+    if (str.includes('.')) {
+      const parts = str.split('.');
+      return parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '.' + parts[1];
+    }
+    return str.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  };
+
+  const dynFontSize = (val) => {
+    const len = String(val).replace(/[,]/g, '').length;
+    if (len <= 9) return RESULT_FONT;
+    if (len <= 12) return RESULT_FONT * 0.75;
+    return RESULT_FONT * 0.55;
+  };
+
+  const opSymbol = (op) => ({ '/': '÷', '*': '×', '+': '+', '-': '−' }[op] || op);
+
+  const pushHistory = (entry) => {
+    setHistory(prev => [...prev, entry]);
+  };
+
+  const handleDigit = (digit) => {
+    if (justEvaluated) {
+      setDisplay(digit === '.' ? '0.' : digit);
+      setJustEvaluated(false);
+      return;
+    }
+    if (waitingForSecond) {
+      setDisplay(digit === '.' ? '0.' : digit);
+      setWaitingForSecond(false);
+      return;
+    }
+    if (digit === '.' && display.includes('.')) return;
+    const next = display === '0' && digit !== '.' ? digit : display + digit;
+    setDisplay(next);
+  };
+
+  const handleOperator = (op) => {
+    const current = parseFloat(display);
+    setJustEvaluated(false);
+
+    if (operator && !waitingForSecond) {
+      const result = compute(firstOperand, current, operator);
+      const resultStr = String(parseFloat(result.toFixed(10)));
+      pushHistory(`${formatNum(firstOperand)} ${opSymbol(operator)} ${formatNum(current)} =`);
+      setDisplay(resultStr);
+      setFirstOperand(result);
+    } else {
+      setFirstOperand(current);
+    }
+    setOperator(op);
+    setWaitingForSecond(true);
+  };
+
+  const compute = (a, b, op) => {
+    switch (op) {
+      case '+': return a + b;
+      case '-': return a - b;
+      case '*': return a * b;
+      case '/': return b !== 0 ? a / b : 0;
+    }
+  };
+
+  const handleEquals = () => {
+    if (operator === null) return;
+    const current = parseFloat(display);
+    const result = compute(firstOperand, current, operator);
+    const resultStr = String(parseFloat(result.toFixed(10)));
+    pushHistory(`${formatNum(firstOperand)} ${opSymbol(operator)} ${formatNum(current)} =`);
+    setDisplay(resultStr);
+    setFirstOperand(null);
+    setOperator(null);
+    setWaitingForSecond(false);
+    setJustEvaluated(true);
+  };
+
+  const handleClear = () => {
+    setDisplay('0');
+    setFirstOperand(null);
+    setOperator(null);
+    setWaitingForSecond(false);
+    setJustEvaluated(false);
+    pushHistory('— C —');
+  };
+
+  const handleToggleSign = () => {
+    const val = parseFloat(display) * -1;
+    setDisplay(String(val));
+  };
+
+  const handlePercent = () => {
+    const val = parseFloat(display) / 100;
+    setDisplay(String(val));
+  };
+
+  const handleBackspace = () => {
+    if (display.length <= 1) { setDisplay('0'); return; }
+    setDisplay(display.slice(0, -1));
+  };
+
+  const buttons = [
+    [
+      { label: 'C', type: 'func', action: handleClear },
+      { label: '+/−', type: 'func', action: handleToggleSign },
+      { label: '%', type: 'func', action: handlePercent },
+      { label: '÷', type: 'op', action: () => handleOperator('/') },
+    ],
+    [
+      { label: '7', type: 'num', action: () => handleDigit('7') },
+      { label: '8', type: 'num', action: () => handleDigit('8') },
+      { label: '9', type: 'num', action: () => handleDigit('9') },
+      { label: '×', type: 'op', action: () => handleOperator('*') },
+    ],
+    [
+      { label: '4', type: 'num', action: () => handleDigit('4') },
+      { label: '5', type: 'num', action: () => handleDigit('5') },
+      { label: '6', type: 'num', action: () => handleDigit('6') },
+      { label: '−', type: 'op', action: () => handleOperator('-') },
+    ],
+    [
+      { label: '1', type: 'num', action: () => handleDigit('1') },
+      { label: '2', type: 'num', action: () => handleDigit('2') },
+      { label: '3', type: 'num', action: () => handleDigit('3') },
+      { label: '+', type: 'op', action: () => handleOperator('+') },
+    ],
+    [
+      { label: '⌫', type: 'num', action: handleBackspace },
+      { label: '0', type: 'num', action: () => handleDigit('0') },
+      { label: '.', type: 'num', action: () => handleDigit('.') },
+      { label: '=', type: 'eq', action: handleEquals },
+    ],
+  ];
+
+  const activeOp = operator && waitingForSecond ? opSymbol(operator) : null;
+
+  const colorMap = {
+    func: { bg: '#a5a5a5', text: '#1c1c1c', activeBg: '#d4d4d4' },
+    op:   { bg: '#ff9f0a', text: '#fff',    activeBg: '#ffcc80' },
+    eq:   { bg: '#ff9f0a', text: '#fff',    activeBg: '#ffcc80' },
+    num:  { bg: '#333333', text: '#fff',    activeBg: '#666666' },
+  };
+
+  const visibleHistory = history.slice(-5);
+  const hasMore = history.length > 5;
+
+  return (
+    <div style={{
+      width: '100%',
+      height: '100%',
+      background: '#000',
+      display: 'flex',
+      flexDirection: 'column',
+      justifyContent: 'flex-end',
+      paddingBottom: 12,
+      overflow: 'hidden',
+    }}>
+      {/* Display area */}
+      <div style={{
+        flex: 1,
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'flex-end',
+        paddingLeft: 24,
+        paddingRight: 24,
+        paddingBottom: 8,
+        overflow: 'hidden',
+      }}>
+        {/* History scroll area */}
+        <div
+          ref={historyRef}
+          style={{
+            maxHeight: `${HISTORY_FONT * 5 * 1.6}px`,
+            overflowY: hasMore ? 'auto' : 'hidden',
+            overflowX: 'hidden',
+            marginBottom: 8,
+            scrollbarWidth: 'none',
+            msOverflowStyle: 'none',
+          }}
+        >
+          <style>{`.hist-scroll::-webkit-scrollbar{display:none}`}</style>
+          <div className="hist-scroll">
+            {history.map((entry, i) => (
+              <div
+                key={i}
+                style={{
+                  fontSize: HISTORY_FONT,
+                  lineHeight: 1.15,
+                  color: entry === '— C —' ? '#555' : '#888',
+                  textAlign: 'right',
+                  fontWeight: entry === '— C —' ? 300 : 300,
+                  letterSpacing: entry === '— C —' ? 2 : 0,
+                  fontStyle: entry === '— C —' ? 'italic' : 'normal',
+                  opacity: Math.max(0.3, 0.5 + (i - (history.length - 5)) * 0.12),
+                  transition: 'opacity 0.3s',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}
+              >
+                {entry}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Current expression hint */}
+        {operator && !justEvaluated && (
+          <div style={{
+            fontSize: HISTORY_FONT,
+            color: '#555',
+            textAlign: 'right',
+            marginBottom: 2,
+          }}>
+            {formatNum(firstOperand)} {opSymbol(operator)}
+          </div>
+        )}
+
+        {/* Main result */}
+        <div style={{
+          fontSize: dynFontSize(display),
+          fontWeight: 200,
+          color: '#fff',
+          textAlign: 'right',
+          letterSpacing: -2,
+          lineHeight: 1,
+          transition: 'font-size 0.15s',
+          whiteSpace: 'nowrap',
+        }}>
+          {formatNum(display)}
+        </div>
+      </div>
+
+      {/* Buttons */}
+      <div style={{
+        padding: '0 12px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+      }}>
+        {buttons.map((row, ri) => (
+          <div key={ri} style={{ display: 'flex', gap: 10 }}>
+            {row.map((btn, ci) => {
+              const c = colorMap[btn.type];
+              const isActive = btn.type === 'op' && activeOp === btn.label;
+              return (
+                <button
+                  key={ci}
+                  onClick={btn.action}
+                  style={{
+                    flex: 1,
+                    height: 72,
+                    borderRadius: 36,
+                    border: 'none',
+                    background: isActive ? '#fff' : c.bg,
+                    color: isActive ? c.bg : c.text,
+                    fontSize: 28,
+                    fontWeight: btn.type === 'func' ? 400 : 300,
+                    fontFamily: 'Helvetica Neue, Helvetica, Arial, sans-serif',
+                    cursor: 'pointer',
+                    WebkitTapHighlightColor: 'transparent',
+                    transition: 'background 0.1s, color 0.1s, transform 0.08s',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    outline: 'none',
+                    userSelect: 'none',
+                  }}
+                  onMouseDown={e => { e.currentTarget.style.background = isActive ? '#ddd' : c.activeBg; e.currentTarget.style.transform = 'scale(0.94)'; }}
+                  onMouseUp={e => { e.currentTarget.style.background = isActive ? '#fff' : c.bg; e.currentTarget.style.transform = 'scale(1)'; }}
+                  onMouseLeave={e => { e.currentTarget.style.background = isActive ? '#fff' : c.bg; e.currentTarget.style.transform = 'scale(1)'; }}
+                >
+                  {btn.label}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  return (
+    <IOSDevice statusBarStyle="light">
+      <Calculator />
+    </IOSDevice>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
